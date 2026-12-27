@@ -1,0 +1,49 @@
+{
+  "name": "stashget",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "electron:dev": "concurrently -k --success first \"next dev --turbopack -H 127.0.0.1 -p 3210\" \"wait-on -t 120000 http-get://127.0.0.1:3210 && electron . --dev\"",
+    "electron:build": "tailwindcss -i app/globals.css -o app/desktop.generated.css --minify && DESKTOP_EXPORT=1 next build --turbopack",
+    "electron:start": "electron .",
+    "electron:package": "bun run electron:build && bun electron/package.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@tailwindcss/cli": "4.3.3",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "concurrently": "^10.1.0",
+    "electron": "^45.8.2",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "wait-on": "^9.5.1"
+  },
+  "packageManager": "bun@1.5.0",
+  "ignoreScripts": [
+    "sharp",
+    "unrs-resolver"
+  ],
+  "trustedDependencies": [
+    "sharp",
+    "unrs-resolver"
+  ],
+  "main": "electron/main.mjs",
+  "productName": "Stashget",
+  "optionalDependencies": {
+    "node-bin-darwin-arm64": "24"
+  }
+}
