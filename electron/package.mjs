@@ -3,8 +3,11 @@ import { packager } from "@electron/packager";
 await packager({
   dir: ".",
   name: "Stashget",
+  icon: "electron/Stash.icns",
+  appBundleId: "com.stashget.desktop",
   out: "build",
   overwrite: true,
   prune: false,
-  ignore: /^\/(?!package\.json$|electron(?:\/main\.mjs)?$|out(?:\/|$))/,
+  extraResource: ["desktop-bin", ".generated/out", "LICENSE"],
+  ignore: /^\/(?!package\.json$|electron(?:\/(?:(?:main|downloads)\.mjs|preload\.cjs))?$)/,
 });

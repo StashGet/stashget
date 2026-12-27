@@ -1,29 +1,21 @@
 import type { NextConfig } from "next";
 
-const desktopExport = process.env.DESKTOP_EXPORT === "1";
-
 const nextConfig: NextConfig = {
-  ...(desktopExport && {
-    output: "export" as const,
-    trailingSlash: true,
-    images: { unoptimized: true },
-  }),
+  // Deliver live queue events without buffering them in a compression stream.
+  compress: false,
+  distDir: process.env.DESKTOP_DEV === "1" ? ".next-desktop" : ".next",
   experimental: {
     agentFeedback: true,
+    goRoutes: true,
   },
-  cacheComponents: !desktopExport,
-  partialPrefetching: !desktopExport,
-  // Compile Tailwind ahead of the export to avoid a separate loader worker.
-  turbopack: desktopExport
-    ? { resolveAlias: { "./globals.css": "./app/desktop.generated.css" } }
-    : {
-        rules: {
-          "*.css": {
-            loaders: ["@tailwindcss/turbopack"],
-            as: "*.css",
-          },
-        },
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
       },
+    },
+  },
 };
 
 export default nextConfig;

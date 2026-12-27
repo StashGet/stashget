@@ -39,4 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-/app/desktop.generated.css
+/.generated/
+
+/desktop-bin/
+/.next-desktop/

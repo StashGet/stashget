@@ -3,16 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "bun run go:build && next dev --turbopack -H 127.0.0.1",
+    "build": "bun run go:build && next build",
+    "start": "next start -H 127.0.0.1",
     "lint": "eslint",
-    "electron:dev": "concurrently -k --success first \"next dev --turbopack -H 127.0.0.1 -p 3210\" \"wait-on -t 120000 http-get://127.0.0.1:3210 && electron . --dev\"",
-    "electron:build": "tailwindcss -i app/globals.css -o app/desktop.generated.css --minify && DESKTOP_EXPORT=1 next build --turbopack",
+    "electron:dev": "bun run go:build && DESKTOP_DEV=1 concurrently -k --success first \"next dev --turbopack -H 127.0.0.1 -p 3210\" \"wait-on -t 120000 http-get://127.0.0.1:3210 && electron . --dev\"",
+    "electron:build": "bun electron/renderer.mjs && tailwindcss -i app/globals.css -o .generated/app/globals.css --minify && next build .generated --turbopack && bun run go:build",
     "electron:start": "electron .",
-    "electron:package": "bun run electron:build && bun electron/package.mjs"
+    "electron:package": "bun run electron:build && bun electron/package.mjs",
+    "go:build": "go -C app/api build -trimpath -o ../../desktop-bin/stash ./cmd/stash",
+    "electron:test": "electron . --smoke-test"
   },
   "dependencies": {
+    "lucide-react": "1.48.0",
+    "motion": "14.3.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"

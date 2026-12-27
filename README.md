@@ -1,48 +1,61 @@
-# Stashget
+# Stashget Desktop
 
-Run `bun install` with Bun 1.5 and Node 24 available. On Apple Silicon Macs the project installs Node locally.
+A macOS desktop port of [Stash](https://github.com/StashGet/stash/tree/dc2bfeb1229c25c50c29e91dad6e3cd8f129abf9236ad414b00991e3d40d57c2). Run the Next.js interface in a local browser or Electron. Both use a Go service for downloads, SQLite storage, library streaming and subscriptions. The upstream React components, styles, assets and Go implementation are included under the [Apache 2.0 license](LICENSE).
 
-- `bun run electron:dev` opens Electron with hot reload on 127.0.0.1 port 3210. Quit the app to stop the server.
-- `bun run electron:build` exports static pages to `out/`. Run `bun run electron:start` to preview them.
-- `bun run electron:package` builds an unsigned app for the current platform in `build/`.
+## Run on macOS
 
-Desktop builds use Turbopack and require static-compatible pages. Build time requires internet access for fonts and the first Electron download. Run `bun run build` again before `bun run start` if switching back to web production.
+Install Bun 1.5, Node 24 and Xcode Command Line Tools. The project installs a local Node binary on Apple Silicon. Go 1.27.5 or newer with CGO is required to build.
 
-## Web app
-
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
-
-## Getting Started
-
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```sh
+brew install go ffmpeg yt-dlp gallery-dl
+bun install
+bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [localhost:3000](http://localhost:3000) in a browser. The first API request starts Go automatically. Keep the server running for downloads and scheduled checks. For production, run `bun run build` followed by `bun run start`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For the desktop window, use `bun run electron:dev`. Paste a public media link into Queue. Choose File under Download type in Queue for a direct HTTP or HTTPS file link. Library saves and exports appear in the same queue. Files and videos share the same Downloads/Stashget folder. Removing a history entry keeps the file on disk. The last 200 finished transfers are retained. Retry links and paused transfers last only until you quit. Use Library to play the result or Show in Finder to locate it. The File menu opens the media folder with Command-Shift-M. Closing the window keeps downloads running on macOS. Quit with Command-Q to stop the service.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Build and test
 
-## Learn More
+```sh
+bun run lint
+go -C app/api test ./...
+bun run electron:package
+bun run electron:test
+```
 
-To learn more about Next.js, take a look at the following resources:
+The app is in `build/Stashget-darwin-arm64/Stashget.app` on Apple Silicon. It includes the Go executable and static Next.js export. It requires FFmpeg, ffprobe, yt-dlp and gallery-dl on the target Mac. Distribution signing and notarization are not configured.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Use `bun run electron:build` followed by `bun run electron:start` for a local production preview. The smoke test uses a temporary library and checks the page, preload bridge, event stream, queue API and media byte ranges.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Local data and networking
 
-## Deploy on Vercel
+- Stashget saves media to the Stashget subfolder of your system Downloads folder (normally `~/Downloads/Stashget`). The packaged app keeps its database and settings in `~/Library/Application Support/Stashget/library/state`. Earlier downloads remain in the adjacent `media` directory. Move completed files into the new folder to see them in Library.
+- Browser mode keeps its own queue, subscriptions and settings in `~/.stashget/web/state`. The browser and desktop share completed files in `~/Downloads/Stashget`. Deleting a file affects both. Set `STASH_BROWSER_DATA` and `STASH_MEDIA_DIR` to absolute paths for an isolated browser instance. Only one server can use a queue at a time.
+- The local Next.js server uses `proxy.ts` to connect browser requests to its Go process on an automatically assigned loopback port. Keep the server local.
+- Desktop Go listens on loopback port 3211 and requires a per-launch token supplied by Electron. The downloader uses the upstream loopback proxy on port 18493. External sharing links and Apple Shortcuts are omitted.
+- Electron development runs Next.js with Turbopack on port 3210. The Go process runs the grouped handlers directly and proxies only the UI and hot reload to Next.js.
+- Electron packaging stages the renderer under `.generated/` and uses Tailwind CLI before the Turbopack static export. The desktop Go service serves those files and handles API requests directly because static exports exclude native routes. Changes to Go or Electron require restarting the development app.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `app/` contains Queue at `/`, Library at `/library`, Subscriptions at `/subscriptions`, and the shared layout and global CSS.
+- `components/` contains the StashApp entry point, feature folders, layout and shared UI.
+- `hooks/`, `lib/` and `types/` contain React hooks, frontend utilities and shared TypeScript definitions.
+- `electron/` contains the desktop process, preload bridge and packaging script.
+- `app/api/` contains one Go module with feature-specific route handlers, the desktop entry point in `cmd/stash/`, and backend packages and tests in `internal/`.
+- `public/` contains static assets. The desktop build generates CSS under `.generated/`.
+
+## API routes
+
+Each feature has one `route.go` file. POST requests select an operation through the `action` query parameter, for example `POST /api/queue?action=cancel` with a JSON job ID. The frontend defines the available actions once in `lib/api.ts`. The handlers run in the same Go process as the queue and SQLite connection.
+
+| Endpoint | Operations |
+| --- | --- |
+| `/api/queue` | Add, cancel, pause, resume, retry, clear, export URLs and stream updates |
+| `/api/downloads` | Inspect links, select playlists and preview artwork |
+| `/api/library` | Read, delete and rename media or load covers |
+| `/api/subscriptions` | Create, update, check and remove subscriptions |
+| `/api/settings` | Upload and remove cookies |
+| `/api/integrations` | Telegram and Shortcuts handlers |
