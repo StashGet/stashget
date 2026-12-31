@@ -24,7 +24,7 @@ Search by filename, title, status, or file host. The All, Active, and Finished c
 
 ## GitHub Actions builds
 
-Open [Build Stashget](https://github.com/StashGet/stashget/actions/workflows/build.yml) and choose **Run workflow** to build a branch or tag. Pushing any Git tag also starts a build. Download **Stashget-macOS-arm64** from the run’s **Artifacts** section and extract the ZIP to get the unsigned Apple Silicon app. The workflow does not publish a GitHub release.
+Open [Build Stashget](https://github.com/StashGet/stashget/actions/workflows/build.yml) and choose **Run workflow** to build a branch or tag. Pushing any Git tag also starts a build. Download **Stashget-macOS-arm64** from the run’s **Artifacts** section and extract the ZIP to get the unsigned Apple Silicon app. Tag pushes also publish the ZIP and a SHA-256 checksum to GitHub Releases. For a manual release, run the workflow from main and enter an existing tag in **release_tag**. Leave it blank for a build only. The workflow preserves notes on an existing draft, generates notes for new releases, and leaves published releases unchanged.
 
 ## Build and test
 

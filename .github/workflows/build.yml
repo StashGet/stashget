@@ -2,6 +2,11 @@ name: Build Stashget
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag to build and publish (leave blank for a build only)
+        type: string
+        required: false
   push:
     tags:
       - '**'
@@ -21,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -50,3 +56,46 @@ jobs:
           path: build/Stashget-macOS-arm64.zip
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    name: Publish GitHub release
+    needs: macos
+    if: github.event_name == 'push' || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    concurrency:
+      group: release-${{ inputs.release_tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Stashget-macOS-arm64
+      - name: Verify archive and create checksum
+        run: |
+          git check-ref-format "refs/tags/$TAG"
+          version="${TAG#v}"
+          archive="Stashget-${version//[^a-zA-Z0-9._-]/-}-macOS-arm64.zip"
+          mv Stashget-macOS-arm64.zip "$archive"
+          unzip -tq "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Publish build and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo "Release already published. Leaving existing assets unchanged."
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --draft --verify-tag --generate-notes \
+              --title "Stashget $TAG — macOS for Apple Silicon" \
+              --notes "Download **$ARCHIVE**, unzip it, and move **Stashget.app** to Applications. Install FFmpeg, yt-dlp and gallery-dl separately. This Apple Silicon build is unsigned and has not been notarized. See the [installation guide](https://github.com/$GH_REPO#run-on-macos)."
+          fi
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber
+          gh release edit "$TAG" --draft=false --verify-tag
