@@ -1,0 +1,52 @@
+name: Build Stashget
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - '**'
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: app/api/go.mod
+          cache-dependency-path: app/api/go.sum
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build desktop app
+        run: bun run electron:package
+      - name: Archive app bundle
+        run: |
+          app=build/Stashget-darwin-arm64/Stashget.app
+          test -x "$app/Contents/MacOS/Stashget"
+          test -x "$app/Contents/Resources/desktop-bin/stash"
+          test -f "$app/Contents/Resources/out/index.html"
+          ditto -c -k --keepParent "$app" build/Stashget-macOS-arm64.zip
+      - name: Upload desktop build
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stashget-macOS-arm64
+          path: build/Stashget-macOS-arm64.zip
+          if-no-files-found: error
+          compression-level: 0

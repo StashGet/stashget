@@ -22,6 +22,10 @@ In Downloads on desktop, choose **Add files** to paste up to 100 direct HTTP or 
 
 Search by filename, title, status, or file host. The All, Active, and Finished counts follow the search. Download actions affect matching entries in the selected filter. Direct transfers show estimated time left when both the size and speed are known.
 
+## GitHub Actions builds
+
+Open [Build Stashget](https://github.com/StashGet/stashget/actions/workflows/build.yml) and choose **Run workflow** to build a branch or tag. Pushing any Git tag also starts a build. Download **Stashget-macOS-arm64** from the run’s **Artifacts** section and extract the ZIP to get the unsigned Apple Silicon app. The workflow does not publish a GitHub release.
+
 ## Build and test
 
 ```sh
