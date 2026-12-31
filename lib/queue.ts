@@ -1,7 +1,7 @@
 export type QueueRow = { ID: string; Title: string; Status?: string; desktop?: boolean; retryable?: boolean };
 
 export function isPausable({ Status }: QueueRow) {
-  return Status === "queued" || Status === "downloading";
+  return Status === "waiting" || Status === "queued" || Status === "downloading";
 }
 
 export function canRetry(row: QueueRow) {

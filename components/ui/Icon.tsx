@@ -1,4 +1,6 @@
 const paths = {
+  extensions: "M4 4h5a3 3 0 1 1 6 0h5v5a3 3 0 1 1 0 6v5h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z",
+  home: "M3 10 12 3l9 7v11h-6v-7H9v7H3z",
   share: "M12 15V3m-4 4 4-4 4 4M5 11H4v10h16V11h-1",
   pencil: "M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1z M14 6l4 4",
   check: "m5 12 4 4L19 6",

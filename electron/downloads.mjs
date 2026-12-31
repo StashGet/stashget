@@ -83,6 +83,7 @@ export function installDownloads({ home, data, directory, getWindow }) {
   }
 
   function save() {
+    queueMicrotask(pump);
     const finished = [...rows.values()].filter(row => ["completed","failed","cancelled"].includes(row.status));
     for (const { id } of finished.slice(0, -200)) {
       rows.delete(id);
@@ -96,12 +97,33 @@ export function installDownloads({ home, data, directory, getWindow }) {
     notify();
   }
 
-  function start(url, id = randomUUID()) {
-    if (pending.has(url)) throw Error("This link is already connecting.");
-    const row = { id, name: filename(new URL(url).pathname), status: "connecting",
+  // Library saves have their own Chromium items. Limit only pasted links.
+  let stopping = false;
+  function pump() {
+    if (stopping) return;
+    let slots = 3 - pending.size;
+    for (const id of active.keys()) if (links.has(id)) slots--;
+    for (const row of rows.values()) {
+      if (slots <= 0) return;
+      if (row.status !== "waiting") continue;
+      slots--;
+      connect(row, links.get(row.id));
+    }
+  }
+
+  function enqueue(url, id = randomUUID()) {
+    for (const [key, link] of links) {
+      if (link === url && !["failed", "cancelled"].includes(rows.get(key).status)) return false;
+    }
+    const row = { id, name: filename(new URL(url).pathname), status: "waiting",
       source: new URL(url).hostname, received: 0, total: 0, speed: 0 };
     rows.set(id, row);
     links.set(id, url);
+    return true;
+  }
+
+  function connect(row, url) {
+    row.status = "connecting";
     const fail = () => {
       pending.delete(url);
       row.status = "failed";
@@ -173,6 +195,8 @@ export function installDownloads({ home, data, directory, getWindow }) {
   }
 
   app.once("before-quit", () => {
+    stopping = true;
+    for (const row of rows.values()) if (row.status === "waiting" || row.status === "paused") row.status = "cancelled";
     for (const { row, timer } of pending.values()) {
       clearTimeout(timer);
       row.status = "cancelled";
@@ -192,7 +216,20 @@ export function installDownloads({ home, data, directory, getWindow }) {
     if (!trusted(event)) throw Error("Invalid window");
     const url = directLink(input);
     if (!url) throw Error("Paste a direct HTTP or HTTPS link.");
-    start(url);
+    if (!enqueue(url)) throw Error("This link is already queued.");
+    pump();
+    notify();
+  });
+  ipcMain.handle("downloads:batch", (event, inputs) => {
+    if (!trusted(event) || !Array.isArray(inputs) || !inputs.length || inputs.length > 100)
+      throw Error("Invalid batch");
+    const urls = inputs.map(directLink);
+    if (urls.some(url => !url)) throw Error("Invalid link");
+    let added = 0;
+    for (const url of urls) if (enqueue(url)) added++;
+    pump();
+    notify();
+    return added;
   });
   ipcMain.handle("downloads:action", async (event, action, id) => {
     if (!trusted(event)) return;
@@ -209,6 +246,18 @@ export function installDownloads({ home, data, directory, getWindow }) {
       if (action === "cancel") item.cancel();
       return;
     }
+    if (row.status === "waiting" || row.status === "paused") {
+      if (action === "pause" || action === "resume") {
+        row.status = action === "pause" ? "paused" : "waiting";
+        pump();
+        notify();
+      }
+      if (action === "cancel") {
+        row.status = "cancelled";
+        save();
+      }
+      return;
+    }
     if (row.status === "connecting") {
       if (action === "cancel") {
         const url = links.get(id);
@@ -219,7 +268,11 @@ export function installDownloads({ home, data, directory, getWindow }) {
       }
       return;
     }
-    if (action === "retry" && links.has(id)) start(links.get(id), id);
+    if (action === "retry" && links.has(id)) {
+      if (!enqueue(links.get(id), id)) throw Error("This link is already queued.");
+      pump();
+      notify();
+    }
     if (action === "reveal" && row.status === "completed") shell.showItemInFolder(path.join(directory, row.name));
     if (action === "forget") {
       rows.delete(id);

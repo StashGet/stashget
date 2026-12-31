@@ -9,6 +9,8 @@ import type { Snapshot } from "@/types/downloads";
 
 type StashState = {
   downloads: import("@/types/desktop").DownloadRow[];
+  activeCount: number;
+  counts: Record<StatusFilter, number>;
   queueFilter: StatusFilter;
   setQueueFilter: (filter: StatusFilter) => void;
   queueRows: import("@/lib/queue").QueueRow[];
@@ -22,10 +24,11 @@ type StashState = {
     disabled: boolean;
   };
   queueBatch: ReturnType<typeof useBatch>;
+  updateCookies: (file?: File) => Promise<void>;
+  useServerCookies: boolean;
+  extensionSettings: ReactNode;
   bulk: ReactNode;
   files: LibraryItem[];
-  filter: string;
-  setFilter: (value: string) => void;
   confirmDelete: (file: Media) => void;
   query: string;
   search: (value: string) => void;

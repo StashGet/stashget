@@ -30,6 +30,7 @@ type eventSnapshot struct {
 var libraryRevision atomic.Uint64
 
 type eventStream struct {
+	cookies cookieCache
 	scanned uint64
 	rescan  time.Time
 	lock    sync.Mutex
@@ -68,9 +69,10 @@ func (stream *eventStream) snapshot() eventSnapshot {
 		}
 	}
 
+	configured, summary := stream.cookies.status(time.Now().Unix())
 	data, _ := json.Marshal(map[string]any{
 		"performance": metrics, "jobs": list, "free": free(), "reserve": reserve,
-		"cookies": cookiesConfigured(), "subscriptions": subscriptions(),
+		"cookies": configured, "cookieSummary": summary, "subscriptions": subscriptions(),
 	})
 	frame := make([]byte, 0, len(data)+8)
 	frame = append(frame, "data: "...)

@@ -60,6 +60,31 @@ async function startService() {
 let mainWindow;
 let pendingCommand;
 let ready = false;
+let started = false;
+
+// Any website can invoke this scheme. Only prefill Home, never start a transfer.
+function linkDraft(raw) {
+  if (typeof raw !== "string" || raw.length > 26000) return;
+  try {
+    const request = new URL(raw);
+    if (request.protocol !== "stashget:" || request.host !== "send" ||
+        request.username || request.password || request.pathname || request.hash) return;
+    const mode = request.searchParams.get("mode");
+    if (mode !== "auto" && mode !== "file") return;
+    const url = new URL(request.searchParams.get("url"));
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+        url.href.length > 8192) return;
+    return { url: url.href, mode };
+  } catch { return; }
+}
+
+app.on("open-url", (event, raw) => {
+  event.preventDefault();
+  const draft = linkDraft(raw);
+  if (!draft) return;
+  if (started) showWindow(draft);
+  else pendingCommand = draft;
+});
 
 function showWindow(command) {
   if (quitting) return;
@@ -97,10 +122,11 @@ function installMenu() {
     ] },
     { role: "editMenu" },
     { label: "View", submenu: [
-      item("Queue", "CmdOrCtrl+1", "Queue"),
-      item("Library", "CmdOrCtrl+2", "Library"),
+      item("Home", "CmdOrCtrl+1", "Home"),
+      item("Downloads", "CmdOrCtrl+2", "Downloads"),
       item("Subscriptions", "CmdOrCtrl+3", "Subscriptions"),
-      separator, item("Search Library…", "CmdOrCtrl+F", "find"),
+      item("Extensions", "CmdOrCtrl+4", "Extensions"),
+      separator, item("Search Downloads…", "CmdOrCtrl+F", "find"),
       separator, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
       separator, { role: "togglefullscreen" },
     ] },
@@ -129,8 +155,13 @@ async function createWindow() {
     ready = false;
   });
   const contents = window.webContents;
-  contents.on("did-start-loading", () => { ready = false; });
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) ready = false;
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (url === "https://github.com/StashGet/stash-extension") void shell.openExternal(url);
+    return { action: "deny" };
+  });
   contents.on("will-navigate", (event, url) => {
     if (!url.startsWith(home)) event.preventDefault();
   });
@@ -141,8 +172,24 @@ async function createWindow() {
         for (let i = 0; i < 100 && !document.querySelector("nav"); i++)
           await new Promise(resolve => setTimeout(resolve, 100));
         const tabs = [...document.querySelectorAll("nav button")];
-        if (!window.stashDesktop || tabs.length !== 3 || !document.querySelector("h1 img")?.naturalWidth)
+        const sidebar = document.querySelector(".sidebar");
+        const navbar = document.querySelector(".app-navbar");
+        if (!sidebar || !navbar || sidebar.querySelector("h1, img") ||
+            getComputedStyle(sidebar).backgroundColor !== getComputedStyle(navbar).backgroundColor)
+          throw Error("Navigation appearance mismatch");
+        if (!window.stashDesktop || tabs.length !== 4)
           throw Error(document.body.innerText.slice(0,200) || "UI unavailable");
+        const toggle = navbar.querySelector(".sidebar-toggle");
+        const toggleX = toggle.getBoundingClientRect().left;
+        const sidebarWidth = sidebar.offsetWidth;
+        for (const hidden of [true, false]) {
+          toggle.click();
+          await new Promise(resolve => setTimeout(resolve, 260));
+          if (sidebar.inert !== hidden || sidebar.offsetWidth !== (hidden ? 0 : sidebarWidth) ||
+              toggle.getBoundingClientRect().left !== toggleX ||
+              toggle.getAttribute("aria-expanded") !== String(!hidden))
+            throw Error("Sidebar toggle failed");
+        }
         const stream = new EventSource("/api/queue");
         return new Promise((resolve, reject) => {
           setTimeout(() => reject(Error("No queue updates")), 30000);
@@ -180,9 +227,52 @@ async function createWindow() {
       }
       throw Error("Menu action failed: " + label);
     };
-    await checkMenu("Search Library…", `document.activeElement.getAttribute("aria-label") === "Search library" && !!document.querySelector('section[aria-label="Library"]')`, "/library");
+    if (result[0].join(",") !== "Home,Downloads,Subscriptions,Extensions") throw Error("Unexpected sidebar labels");
+    await checkMenu("Search Downloads…", `document.activeElement.getAttribute("aria-label") === "Search downloads" && !!document.querySelector('section[aria-label="Downloads"]')`, "/downloads");
     await checkMenu("Subscriptions", `!!document.querySelector('section[aria-label="Subscriptions"]')`, "/subscriptions");
-    await checkMenu("Queue", '!!document.querySelector(".composer input")', "/");
+    await checkMenu("Extensions", `!!document.querySelector(".extensions-page input")`, "/extensions");
+    await contents.executeJavaScript(`
+      document.querySelector(".extensions-page input").click();
+    `);
+    await contents.executeJavaScript(`
+      (async () => {
+        const waitFor = async predicate => {
+          for (let i = 0; i < 80; i++) {
+            if (predicate()) return;
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          throw Error("Cookie settings did not update");
+        };
+        const panel = document.querySelector(".cookie-settings");
+        const input = panel.querySelector("input");
+        const transfer = new DataTransfer();
+        const fixture = ["# HTTP Cookie File", "example.org\\tFALSE\\t/\\tTRUE\\t1\\ttest\\tfixture"].join("\\n");
+        transfer.items.add(new File([fixture], "cookies.txt", { type: "text/plain" }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        const accept = () => document.querySelector('dialog[open] button[value="accept"]');
+        await waitFor(accept);
+        accept().click();
+        await waitFor(() => panel.innerText.includes("1 expired"));
+        document.querySelector('.navbar-tools button[aria-label="Settings"]').click();
+        const settings = () => document.querySelector("dialog.preferences[open] .cookie-settings");
+        await waitFor(() => settings()?.innerText.includes("1 expired"));
+        settings().querySelector(".cookie-buttons button:last-child").click();
+        await waitFor(accept);
+        accept().click();
+        await waitFor(() => settings()?.innerText.includes("No cookies imported"));
+        settings().closest("dialog").close();
+        await waitFor(() => panel.innerText.includes("No cookies imported"));
+      })()
+    `);
+    console.log("Cookie import, expiry and removal passed");
+    app.emit("open-url", { preventDefault() {} }, "stashget://send?mode=file&url=https://example.org/blocked");
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await contents.executeJavaScript(`
+      if (!document.querySelector(".extensions-page input:disabled")) throw Error("Extension settings failed");
+      document.querySelector(".extensions-page input").click();
+    `);
+    await checkMenu("Home", '!!document.querySelector(".composer input")', "/");
     const server = createServer((req, res) => {
       res.writeHead(200, {
         "Content-Disposition": 'attachment; filename="fixture.txt"',
@@ -225,26 +315,96 @@ async function createWindow() {
           !(await readFile(path.join(mediaDir, "sample (1).png"))).equals(await readFile(path.join(mediaDir, "sample.png"))))
         throw Error("Download content mismatch");
       console.log("File transfers passed");
+      const batch = [1, 2, 3, 4, 4].map(n => link + "?batch=" + n);
+      await contents.executeJavaScript(`window.stashDesktop.addDownloads(${JSON.stringify(batch)})`);
+      await waitFor(rows => rows.length === 6 &&
+        rows.filter(row => row.status === "waiting").length === 1 &&
+        rows.filter(row => row.status === "downloading").length === 3);
+      await waitFor(rows => rows.length === 6 && rows.every(row => row.status === "completed"));
+      await contents.executeJavaScript(`
+        const search = document.querySelector(".app-navbar .navbar-search input");
+        if (!search?.offsetWidth) throw Error("Downloads search should be visible");
+        search.focus();
+      `);
+      await contents.insertText("fixture (4)");
+      await contents.executeJavaScript(`
+        (async () => {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          const results = document.querySelectorAll(".list article");
+          if (results.length !== 1 || !results[0].innerText.includes("fixture (4).txt"))
+            throw Error("Downloads search failed");
+          const input = document.querySelector(".navbar-search input");
+          input.select();
+        })()
+      `);
+      await contents.insertText(" ");
+      console.log("Batch queue and search passed");
     } finally {
       server.close();
     }
-    await checkMenu("New Download…", `document.activeElement.getAttribute("aria-label") === "Media URL" && !!document.querySelector('section[aria-label="Queue"]')`, "/");
     await contents.executeJavaScript(`
       (async () => {
-        const queue = document.querySelector('section[aria-label="Queue"]');
+        const queue = document.querySelector('section[aria-label="Downloads"]');
         if (queue.innerText.includes("Queue performance")) throw Error("Unexpected performance panel");
+        const list = queue.querySelector(".list");
+        const listTop = list.getBoundingClientRect().top;
+        queue.querySelector(".select-downloads").click();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        if (list.getBoundingClientRect().top !== listTop) throw Error("Selection moved downloads");
+        queue.querySelector(".exit-selection").click();
+        await new Promise(resolve => setTimeout(resolve, 50));
         const filters = Array.from(queue.querySelectorAll(".file-filters button"));
         for (const label of ["Active", "Finished", "All"]) {
-          const filter = filters.find(button => button.innerText === label);
+          const filter = filters.find(button => button.firstChild.textContent === label);
           filter.click();
           await new Promise(resolve => setTimeout(resolve, 50));
-          const visible = queue.innerText.includes("fixture.txt") && queue.innerText.includes("sample (1).png");
+          const visible = queue.innerText.includes("fixture.txt") && queue.innerText.includes("sample (1)");
           if (visible !== (label !== "Active")) throw Error("File visibility failed " + label);
-          if (filter.getAttribute("aria-pressed") !== "true") throw Error("Queue filter failed " + label);
+          if (filter.getAttribute("aria-pressed") !== "true") throw Error("Downloads filter failed " + label);
         }
       })()
     `);
+    await checkMenu("New Download…", `document.activeElement.getAttribute("aria-label") === "Media URL" && !!document.querySelector('section[aria-label="Home"]')`, "/");
+    if (await contents.executeJavaScript('!!document.querySelector(".file-filters")'))
+      throw Error("Download filters leaked into Home");
+    if (linkDraft("stashget://send?mode=file&url=file:///tmp/a")) throw Error("Invalid handoff accepted");
+    await checkMenu("Subscriptions", `!!document.querySelector('section[aria-label="Subscriptions"]')`, "/subscriptions");
+    const sample = "https://example.org/fixture?q=a+b&n=2#part";
+    app.emit("open-url", { preventDefault() {} }, "stashget://send?" + new URLSearchParams({ url: sample, mode: "file" }));
+    await contents.executeJavaScript(`
+      (async () => {
+        const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+        for (let i = 0; i < 60 && !document.querySelector('input[aria-label="File URL"]'); i++) await pause();
+        if (document.querySelector("dialog[open]") || !document.querySelector('section[aria-label="Home"]'))
+          throw Error("Handoff did not open Home directly");
+        if (document.querySelector('input[aria-label="File URL"]')?.value !== ${JSON.stringify(sample)})
+          throw Error("Failed to import draft");
+      })()
+    `);
+    console.log("Direct Home handoff passed");
     await checkMenu("Settings…", '!!document.querySelector("dialog[open]")');
+    await contents.executeJavaScript(`
+      document.querySelector('dialog[open] input[aria-label="Accept browser links"]').click();
+      document.querySelector("dialog[open]").close();
+    `);
+    const sendAuto = () => app.emit("open-url", { preventDefault() {} }, "stashget://send?" +
+      new URLSearchParams({ url: "https://example.org/archive", mode: "auto" }));
+    sendAuto();
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await contents.executeJavaScript(`
+      if (document.querySelector('input[aria-label="File URL"]')?.value !== ${JSON.stringify(sample)})
+        throw Error("Disabled extension replaced the draft");
+    `);
+    await checkMenu("Extensions", '!!document.querySelector(".extensions-page input:disabled")', "/extensions");
+    await contents.executeJavaScript('document.querySelector(".extensions-page input").click()');
+    await contents.executeJavaScript(`document.querySelector('.extensions-page input[aria-label="Prefer direct files"]').click()`);
+    sendAuto();
+    for (let i = 0; i < 60; i++) {
+      if (await contents.executeJavaScript(`document.querySelector('input[aria-label="File URL"]')?.value === "https://example.org/archive"`)) break;
+      if (i === 59) throw Error("Direct file preference ignored");
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    console.log("Extension preferences passed");
     await contents.loadURL("about:blank");
     console.log("Menu actions passed");
     console.log("Stash ready", result);
@@ -276,6 +436,7 @@ async function start() {
     ready = true;
     showWindow();
   });
+  started = true;
   installMenu();
   app.on("activate", () => showWindow());
   app.on("second-instance", () => showWindow());

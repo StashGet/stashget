@@ -54,25 +54,9 @@ export function libraryItems(files: Media[]): LibraryItem[] {
   }));
 }
 
-export function visibleFiles(
-  files: LibraryItem[],
-  filter: string,
-  term: string,
-  order: string,
-) {
+export function visibleFiles(files: LibraryItem[], term: string) {
   return files
-    .filter((file) =>
-      (filter === "All files" || filter === file.kind) &&
-      (!term || file.Name.toLowerCase().includes(term) ||
-        file.Title.toLowerCase().includes(term)),
-    )
-    .sort((a, b) =>
-      order === "Name"
-        ? a.Title.localeCompare(b.Title)
-        : order === "Largest"
-          ? b.Size - a.Size
-          : order === "Oldest"
-            ? a.Date - b.Date
-            : b.Date - a.Date,
-    );
+    .filter(file => !term || file.Name.toLowerCase().includes(term) ||
+      file.Title.toLowerCase().includes(term))
+    .sort((a, b) => b.Date - a.Date);
 }

@@ -1,13 +1,13 @@
 import { usePathname, useRouter } from "next/navigation";
 import { StashContext } from "@/hooks/useStash";
-import { ImageIcon, Music, Film, Palette, Download, Server } from "lucide-react";
+import { Ellipsis, ImageIcon, Music, Film, Palette, Download, Server } from "lucide-react";
 import { useBatch } from "@/hooks/useBatch";
 import { post, postBatch, type Action, queueEvents, previewURL } from "@/lib/api";
 import { URLTools } from "@/components/downloads/URLTools";
 import { AdvancedOptions } from "@/components/downloads/AdvancedOptions";
 import { defaults, audioFormats } from "@/lib/downloadSettings";
 import { duration } from "@/lib/duration";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Select } from "@/components/ui/Select";
 import { Toaster } from "@/components/ui/Toast";
 import { toast } from "@/lib/toast-store";
@@ -15,7 +15,8 @@ import { libraryItems, sameFiles, titleFor, visibleFiles, type Media } from "@/l
 import { canRetry, availableIndices, isCancellable, isPausable, isRetryable } from "@/lib/queue";
 import { useDownloads, isActive } from "@/hooks/useDownloads";
 import type { StatusFilter } from "@/components/downloads/StatusFilters";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { AppNavbar } from "@/components/layout/AppNavbar";
+import { AppSidebar } from "@/components/layout/AppSidebar";
 import { Landscape } from "@/components/layout/Landscape";
 import { type Snapshot, type Preview } from "@/types/downloads";
 import { views, routes, type View, preferenceKey, readPreferences } from "@/lib/preferences";
@@ -23,6 +24,8 @@ import { size } from "@/lib/size";
 import { Icon } from "@/components/ui/Icon";
 import { EditableTitle } from "@/components/library/EditableTitle";
 import { TelegramSettings } from "@/components/settings/TelegramSettings";
+import { CookieSettings } from "@/components/settings/CookieSettings";
+import { ExtensionSettings } from "@/components/settings/ExtensionSettings";
 import { PreferenceSwitch } from "@/components/settings/PreferenceSwitch";
 
 const defaultHeights = [2160, 1440, 1080, 720, 480, 360, 240];
@@ -32,6 +35,7 @@ const imageFormats = ["jpg", "png"];
 export default function StashApp({ children }: { children: React.ReactNode }) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const navigationDrawer = useRef<HTMLDialogElement>(null);
   const preferencesDialog = useRef<HTMLDialogElement>(null);
   const [systemLight, setSystemLight] = useState(
     () => matchMedia("(prefers-color-scheme: light)").matches,
@@ -105,12 +109,11 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname().replace(/\/$/, "") || "/";
   const downloads = useDownloads();
-  const view = views.find(name => routes[name] === pathname) ?? "Queue";
+  const view = views.find(name => routes[name] === pathname) ?? "Home";
   const setView = useCallback((name: View) => router.push(routes[name]), [router]);
-  const [filter, setFilter] = useState("All files");
-  const [order, setOrder] = useState("Newest");
   const [selected, selectFile] = useState<Media>();
   const input = useRef<HTMLInputElement>(null);
+  const browsing = view === "Downloads";
   const focusTarget = useRef<View | null>(null);
   const focusInput = useCallback((target: View) => {
     if (target === view) {
@@ -127,20 +130,18 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
       focusInput(view);
     }
   }, [view, focusInput]);
-  useEffect(() => window.stashDesktop?.onCommand((action) => {
-    if (document.querySelector("dialog[open]")) return;
-    if (action === "settings") {
-      setSettingsOpen(true);
-      preferencesDialog.current?.showModal();
-      return;
+  useEffect(() => {
+    if (!browsing || window.stashDesktop) return;
+    function find(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" &&
+          !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        focusInput("Downloads");
+      }
     }
-    const destination = views.find(name => name === action);
-    if (destination) setView(destination);
-    if (action === "download" || action === "find") {
-      focusInput(action === "download" ? "Queue" : "Library");
-    }
-    window.scrollTo(0, 0);
-  }), [setView, focusInput]);
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [browsing, focusInput]);
   const dialog = useRef<HTMLDialogElement>(null);
   const alertDialog = useRef<HTMLDialogElement>(null);
   const [question, setQuestion] = useState<{
@@ -157,9 +158,15 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
   }
   const cancelAllDialog = useRef<HTMLDialogElement>(null);
   const subscriptions = view === "Subscriptions";
-  const queue = view === "Queue";
+  const home = view === "Home";
   const query = subscriptions ? subscriptionQuery : libraryQuery;
-  const search = subscriptions ? searchSubscriptions : searchLibrary;
+  function search(value: string) {
+    if (subscriptions) searchSubscriptions(value);
+    else {
+      queueBatch.setIds(undefined);
+      searchLibrary(value);
+    }
+  }
   const term = query.trim().toLowerCase();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -183,7 +190,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
         if (added.length === 1)
           toast.success("Download complete", { description: titleFor(added[0]) });
         else if (added.length > 1)
-          toast.success(added.length + " files added to Library");
+          toast.success(added.length + " files added to Downloads");
       }
       previousFiles = next.files;
       last = new Map(next.jobs.map((job) => [job.ID, job.Status]));
@@ -245,10 +252,12 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
       await window.stashDesktop.addDownload(url.trim());
       edit("");
       setQueueFilter("All");
+      searchLibrary("");
       queueBatch.setIds(undefined);
+      setView("Downloads");
     } catch (error) {
-      toast.error(error instanceof Error && error.message.includes("already connecting")
-        ? "This link is already connecting." : "Paste a direct HTTP or HTTPS file link.");
+      toast.error(error instanceof Error && error.message.includes("already queued")
+        ? "This link is already queued." : "Paste a direct HTTP or HTTPS file link.");
     }
   }
   async function updateCookies(file?: File) {
@@ -270,7 +279,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
     setBusy(true);
     try {
       await post(file ? "uploadCookies" : "removeCookies", file);
-      setData((prev) => ({ ...prev, cookies: !!file }));
+      setData((prev) => ({ ...prev, cookies: !!file, cookieSummary: null }));
       setSettings((prev) => ({ ...prev, Cookies: !!file }));
       resetInspection();
       refreshCookies((n) => n + 1);
@@ -296,7 +305,9 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
       if (action === "add" || action === "playlist") {
         edit("");
         setQueueFilter("All");
-        setView("Queue");
+        searchLibrary("");
+        queueBatch.setIds(undefined);
+        setView("Downloads");
         if (action === "playlist") {
           const result = await response.json();
           const message = `Queued ${result.Added} download${result.Added === 1 ? "" : "s"}`;
@@ -308,7 +319,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
         } else toast.success("Download queued");
       } else if (action === "deleteFile") toast.success("File deleted");
       else {
-        if (action === "retry") setView("Queue");
+        if (action === "retry") setQueueFilter("All");
         if (action === "subscribe") {
           searchSubscriptions("");
           setView("Subscriptions");
@@ -317,7 +328,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
           "subscribe": "Watching for new playlist videos",
           "unsubscribe": "Subscription removed",
           "checkSubscription": "Subscription check requested",
-          "clear": "Queue entry cleared",
+          "clear": "Download entry cleared",
           "retry": "Retry queued",
           "resume": "Download queued to resume",
           "pause": "Pause requested",
@@ -336,12 +347,12 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
   }
   const low = data.free < data.reserve;
   const library = useMemo(
-    () => (view === "Library" ? libraryItems(data.files) : []),
+    () => (view === "Downloads" ? libraryItems(data.files) : []),
     [view, data.files],
   );
   const files = useMemo(
-    () => visibleFiles(library, filter, term, order),
-    [library, filter, term, order],
+    () => visibleFiles(library, term),
+    [library, term],
   );
   const confirmDelete = useCallback((file: Media) => {
     selectFile(file);
@@ -350,10 +361,20 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
   const queueBatch = useBatch();
   const batchProps = { ask, disabled: busy || !online };
   const [queueFilter, setQueueFilter] = useState<StatusFilter>("All");
-  const queueJobs = data.jobs.filter(job =>
+  const activeCount = data.jobs.filter(job => !isRetryable(job)).length + downloads.filter(isActive).length;
+  const indexed = useMemo(() => new Set(library.map(file => file.Name)), [library]);
+  const jobs = data.jobs.filter(job => !term ||
+    [job.Title, job.File, job.Status, job.Mode].some(value => value?.toLowerCase().includes(term)));
+  const matches = downloads.filter(row => {
+    if (row.status === "completed" && indexed.has(row.name)) return false;
+    return !term || [row.name, row.source, row.status].some(value => value.toLowerCase().includes(term));
+  });
+  const all = jobs.length + matches.length + files.length;
+  const active = jobs.filter(job => !isRetryable(job)).length + matches.filter(isActive).length;
+  const counts = { All: all, Active: active, Finished: all - active };
+  const queueJobs = jobs.filter(job =>
     queueFilter === "All" || isRetryable(job) === (queueFilter === "Finished"));
-
-  const transfers = downloads.filter(row =>
+  const transfers = matches.filter(row =>
     queueFilter === "All" || isActive(row) === (queueFilter === "Active"));
   const queueRows = [...queueJobs, ...transfers.filter(row => row.status !== "completed").map(row => ({
     ID: row.id, Title: row.name, Status: row.status, desktop: true, retryable: row.retryable,
@@ -373,7 +394,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
       choose("best");
     }
     setFileMode(undefined);
-    focusInput("Queue");
+    focusInput("Home");
     setAdvanced(true);
   }
   async function handleBulk(action: "retry" | "clear" | "pause" | "resume" | "cancel") {
@@ -506,27 +527,17 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
       : mode;
   const queueDialog = useRef<HTMLDialogElement>(null);
   const bulk = (
-    <div className="batch-actions">
-      <button
-        aria-haspopup="dialog"
-        onClick={() => queueDialog.current?.showModal()}
-      >
-        Queue actions
+    <>
+      <button title="Download actions" aria-label="Download actions" aria-haspopup="dialog"
+        onClick={() => queueDialog.current?.showModal()}>
+        <Ellipsis size={18} />
       </button>
       <dialog
         ref={queueDialog}
         aria-labelledby="queue-actions-title"
         className="queue-actions"
       >
-        <h2 id="queue-actions-title">Queue actions</h2>
-        <button
-          onClick={() => {
-            queueDialog.current?.close();
-            queueBatch.setIds(new Set());
-          }}
-        >
-          Select items
-        </button>
+        <h2 id="queue-actions-title">Download actions</h2>
         {cancellable.length > 1 && canPauseAll && (
           <button
             disabled={busy || !online}
@@ -587,7 +598,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
         )}
         <button onClick={() => queueDialog.current?.close()}>Close</button>
       </dialog>
-    </div>
+    </>
   );
   function resetInspection() {
     show(undefined);
@@ -595,109 +606,219 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
     selectVideos(new Set());
     setNames({});
   }
+  const handleCommand = useEffectEvent((action: import("@/types/desktop").DesktopCommand) => {
+    if (typeof action !== "string") {
+      if (!preferences.extensionEnabled) {
+        toast.warning("Browser links are disabled. Enable them in Extensions.");
+        return;
+      }
+      for (const modal of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) {
+        modal.close("cancel");
+      }
+      if (url !== action.url) edit(action.url);
+      setPassword("");
+      setFileMode(preferences.extensionDirect || action.mode === "file" ? true : undefined);
+      setQueueFilter("All");
+      searchLibrary("");
+      queueBatch.setIds(undefined);
+      focusInput("Home");
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    if (action === "settings") {
+      setSettingsOpen(true);
+      preferencesDialog.current?.showModal();
+      return;
+    }
+    const destination = views.find(name => name === action);
+    if (destination) setView(destination);
+    if (action === "download" || action === "find") {
+      focusInput(action === "download" ? "Home" : "Downloads");
+    }
+    window.scrollTo(0, 0);
+  });
+  useEffect(() => window.stashDesktop?.onCommand(action => void handleCommand(action)), []);
+  const extensionSettings = window.stashDesktop ? (
+    <ExtensionSettings options={preferences}
+      update={change => setPreferences(prev => ({ ...prev, ...change }))} />
+  ) : null;
   return (
     <>
-      <AppHeader
+      <AppSidebar
+        drawer={navigationDrawer}
+        open={preferences.sidebarOpen}
         view={view}
-        fileCount={data.files.length}
-        activeCount={data.jobs.filter(job => !isRetryable(job)).length + downloads.filter(isActive).length}
-        light={light}
+        activeCount={activeCount}
         onViewChange={setView}
+      />
+      <AppNavbar
+        onOpenDrawer={() => navigationDrawer.current?.showModal()}
+        sidebarOpen={preferences.sidebarOpen}
+        onToggleSidebar={() => setPreferences(prev => ({ ...prev, sidebarOpen: !prev.sidebarOpen }))}
+        light={light}
         onToggleTheme={() => setPreferences({ ...preferences, systemTheme: false, light: !light })}
         onSettings={() => {
           setSettingsOpen(true);
           preferencesDialog.current?.showModal();
         }}
-      />
-      <main className="wrap">
-        <section className="composer">
-          {preferences.landscape && <Landscape lightMode={light} />}
-          <div className="input url">
-            <Icon name={queue ? "link" : "search"} />
+      >
+        {browsing && (
+          <div className="navbar-search">
+            <Icon name="search" />
             <input
               ref={input}
-              key={view}
+              type="search"
+              aria-label="Search downloads"
+              placeholder="Search downloads…"
+              value={query}
+              onChange={event => search(event.target.value)}
               onKeyDown={event => {
-                if (queue && fileMode && event.key === "Enter") void downloadFile();
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  search("");
+                }
               }}
-              aria-label={queue ? fileMode ? "File URL" : "Media URL" : "Search " + view.toLowerCase()}
-              type={queue ? "url" : "search"}
-              placeholder={
-                queue && fileMode ? "Paste a direct file link…" : queue
-                  ? gallery
-                    ? "Paste a gallery or image link…"
-                    : "Paste a link or playlist…"
-                  : subscriptions
-                    ? "Search subscriptions…"
-                    : "Search library…"
-              }
-              value={queue ? url : query}
-              onChange={(e) =>
-                queue ? edit(e.target.value) : search(e.target.value)
-              }
             />
-            {(queue ? url : query) ? (
-              <button
-                aria-label={queue ? "Clear link" : "Clear search"}
-                onClick={() => {
-                  if (queue) edit("");
-                  else search("");
-                  input.current?.focus();
+          </div>
+        )}
+      </AppNavbar>
+      <main className="wrap">
+        {view !== "Extensions" && <section
+          className={home ? "composer home-composer" : "composer"}
+          aria-label={home ? "Home" : undefined}
+        >
+          {preferences.landscape && <Landscape lightMode={light} />}
+          {!browsing && (
+            <div className="input url">
+              <Icon name={home ? "link" : "search"} />
+              <input
+                ref={input}
+                key={view}
+                onKeyDown={event => {
+                  if (home && fileMode && event.key === "Enter") void downloadFile();
                 }}
-              >
-                <Icon name="close" />
-              </button>
-            ) : (
-              queue && (
+                aria-label={home ? fileMode ? "File URL" : "Media URL" : "Search " + view.toLowerCase()}
+                type={home ? "url" : "search"}
+                placeholder={
+                  home && fileMode ? "Paste a direct file link…" : home
+                    ? gallery
+                      ? "Paste a gallery or image link…"
+                      : "Paste a link or playlist…"
+                    : "Search subscriptions…"
+                }
+                value={home ? url : query}
+                onChange={(e) =>
+                  home ? edit(e.target.value) : search(e.target.value)
+                }
+              />
+              {(home ? url : query) ? (
                 <button
-                  onClick={async () => {
-                    try {
-                      edit(await navigator.clipboard.readText());
-                    } catch {
-                      toast.error(
-                        "Clipboard unavailable. Paste directly in the link field.",
-                      );
-                    }
+                  aria-label={home ? "Clear link" : "Clear search"}
+                  onClick={() => {
+                    if (home) edit("");
+                    else search("");
+                    input.current?.focus();
                   }}
                 >
-                  <Icon name="paste" />
-                  Paste
+                  <Icon name="close" />
                 </button>
-              )
-            )}
-            {subscriptions && (
-              <button className="add-subscription" onClick={addSubscription}>
-                Add playlist
+              ) : (
+                home && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        edit(await navigator.clipboard.readText());
+                      } catch {
+                        toast.error(
+                          "Clipboard unavailable. Paste directly in the link field.",
+                        );
+                      }
+                    }}
+                  >
+                    <Icon name="paste" />
+                    Paste
+                  </button>
+                )
+              )}
+              {subscriptions && (
+                <button className="add-subscription" onClick={addSubscription}>
+                  Add playlist
+                </button>
+              )}
+            </div>
+          )}
+          {home && !fileMode && (
+            <div role="status" className={error ? "error" : "loading"}>
+              {error || (!preview && url.trim() ? "Inspecting link…" : "")}
+            </div>
+          )}
+          {home && error && !fileMode && (
+            <div className="actions">
+              <button aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+                Advanced options
               </button>
-            )}
-            {view === "Library" && (
-              <div className="toolbar">
-                <span role="status">
-                  {files.length} {files.length === 1 ? "file" : "files"}
-                </span>
-                <Select
-                  label="Filter by media type"
-                  icon={<Icon name="filter" />}
-                  value={filter}
-                  onChange={setFilter}
-                  options={[
-                    "All files",
-                    "Video",
-                    "Audio",
-                    "Images",
-                    "Captions",
-                  ]}
-                />
-                <Select
-                  label="Sort library"
-                  icon={<Icon name="sort" />}
-                  value={order}
-                  onChange={setOrder}
-                  options={["Newest", "Oldest", "Name", "Largest"]}
-                />
-              </div>
-            )}
-            {queue && (
+              {!requestGallery && <button onClick={() => {
+                resetInspection();
+                choose("gallery");
+              }}>Try gallery</button>}
+              {window.stashDesktop && <button onClick={() => {
+                resetInspection();
+                setFileMode(true);
+              }}>Use direct file</button>}
+            </div>
+          )}
+          {home && url.trim() && (fileMode || preview) && (
+            <div className="card preview" aria-label="Download options">
+              {preview && !fileMode && (
+                <div className="row">
+                  {preview.Thumb && (
+                    <img
+                      key={preview.Thumb}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      src={preview.Thumb}
+                      onError={(event) => { event.currentTarget.hidden = true; }}
+                    />
+                  )}
+                  <div>
+                    {preview.Playlist && !singleImage ? (
+                      <strong title={preview.Title}>{preview.Title}</strong>
+                    ) : (
+                      <EditableTitle
+                        title={
+                          names[0] ?? singleImage?.Title ?? preview.Title
+                        }
+                        onDraft={(name) => setNames({ 0: name })}
+                      />
+                    )}
+                    <small>
+                      {singleImage?.Format ?? preview.Source}
+                      {preview.Duration > 0 &&
+                        " · " + duration(preview.Duration)}
+                      {preview.Estimates[mode] > 0 &&
+                        " · About " + size(preview.Estimates[mode])}
+                    </small>
+                  </div>
+                  {preview.Items && !singleImage && (
+                    <div className="selection">
+                      <span role="status">
+                        {selectedVideos.size}/{available.length}
+                        <span> selected</span>
+                      </span>
+                      <PreferenceSwitch
+                        label="Select all"
+                        checked={allSelected}
+                        disabled={busy || !available.length}
+                        onChange={(checked) =>
+                          selectVideos(new Set(checked ? available : []))
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="options">
                 <Select
                   showLabel
@@ -929,151 +1050,95 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
                 </button>
                 </>}
               </div>
-            )}
-          </div>
-          {queue && !fileMode && (
-            <div role="status" className={error ? "error" : "loading"}>
-              {error || (!preview && url.trim() ? "Inspecting link…" : "")}
+              {preview && !fileMode && preview.Items && !singleImage && (
+                <fieldset className="playlist" disabled={busy}>
+                  <legend className="sr-only">
+                    Choose items to download
+                  </legend>
+                  {preview.Truncated && (
+                    <small>Showing the first 200 images.</small>
+                  )}
+                  <div className="entries">
+                    {preview.Items.map((item, i) => (
+                      <div
+                        className="entry"
+                        key={preview.Playlist + "-" + i}
+                      >
+                        <button
+                          type="button"
+                          className="entry-cover"
+                          aria-label={names[i] ?? item.Title}
+                          aria-pressed={selectedVideos.has(i)}
+                          disabled={item.Unavailable}
+                          onClick={(event) => {
+                            const next = new Set(selectedVideos);
+                            const start = event.shiftKey
+                              ? (lastEntry.current ?? i)
+                              : i;
+                            const remove = next.has(i);
+                            for (const n of available) {
+                              if (
+                                n < Math.min(i, start) ||
+                                n > Math.max(i, start)
+                              )
+                                continue;
+                              if (remove) next.delete(n);
+                              else next.add(n);
+                            }
+                            lastEntry.current = i;
+                            selectVideos(next);
+                          }}
+                        >
+                          {item.Audio ? (
+                            <Music />
+                          ) : preview.Gallery ? (
+                            <ImageIcon />
+                          ) : (
+                            <Film />
+                          )}
+                          {!item.Unavailable && !item.Audio && (
+                            <img
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              src={
+                                previewURL(preview.Playlist!, i)
+                              }
+                              onError={(e) => {
+                                e.currentTarget.hidden = true;
+                              }}
+                            />
+                          )}
+                          <span className="entry-index">{i + 1}</span>
+                          {(item.Unavailable ||
+                            item.Format ||
+                            item.Duration > 0) && (
+                            <span className="entry-info">
+                              {item.Unavailable
+                                ? "Unavailable"
+                                : item.Format || duration(item.Duration)}
+                            </span>
+                          )}
+                        </button>
+                        {item.Unavailable ? (
+                          <strong>{item.Title}</strong>
+                        ) : (
+                          <EditableTitle
+                            title={names[i] ?? item.Title}
+                            onDraft={(name) =>
+                              setNames((prev) => ({ ...prev, [i]: name }))
+                            }
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
             </div>
           )}
-          {queue && !fileMode && (
+          {home && !fileMode && (
             <>
-              {preview && (
-                <div className="card preview">
-                  <div className="row">
-                    {preview.Thumb && (
-                      <img
-                        key={preview.Thumb}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        src={preview.Thumb}
-                        onError={(event) => { event.currentTarget.hidden = true; }}
-                      />
-                    )}
-                    <div>
-                      {preview.Playlist && !singleImage ? (
-                        <strong title={preview.Title}>{preview.Title}</strong>
-                      ) : (
-                        <EditableTitle
-                          title={
-                            names[0] ?? singleImage?.Title ?? preview.Title
-                          }
-                          onDraft={(name) => setNames({ 0: name })}
-                        />
-                      )}
-                      <small>
-                        {singleImage?.Format ?? preview.Source}
-                        {preview.Duration > 0 &&
-                          " · " + duration(preview.Duration)}
-                        {preview.Estimates[mode] > 0 &&
-                          " · About " + size(preview.Estimates[mode])}
-                      </small>
-                    </div>
-                    {preview.Items && !singleImage && (
-                      <div className="selection">
-                        <span role="status">
-                          {selectedVideos.size}/{available.length}
-                          <span> selected</span>
-                        </span>
-                        <PreferenceSwitch
-                          label="Select all"
-                          checked={allSelected}
-                          disabled={busy || !available.length}
-                          onChange={(checked) =>
-                            selectVideos(new Set(checked ? available : []))
-                          }
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {preview.Items && !singleImage && (
-                    <fieldset className="playlist" disabled={busy}>
-                      <legend className="sr-only">
-                        Choose items to download
-                      </legend>
-                      {preview.Truncated && (
-                        <small>Showing the first 200 images.</small>
-                      )}
-                      <div className="entries">
-                        {preview.Items.map((item, i) => (
-                          <div
-                            className="entry"
-                            key={preview.Playlist + "-" + i}
-                          >
-                            <button
-                              type="button"
-                              className="entry-cover"
-                              aria-label={names[i] ?? item.Title}
-                              aria-pressed={selectedVideos.has(i)}
-                              disabled={item.Unavailable}
-                              onClick={(event) => {
-                                const next = new Set(selectedVideos);
-                                const start = event.shiftKey
-                                  ? (lastEntry.current ?? i)
-                                  : i;
-                                const remove = next.has(i);
-                                for (const n of available) {
-                                  if (
-                                    n < Math.min(i, start) ||
-                                    n > Math.max(i, start)
-                                  )
-                                    continue;
-                                  if (remove) next.delete(n);
-                                  else next.add(n);
-                                }
-                                lastEntry.current = i;
-                                selectVideos(next);
-                              }}
-                            >
-                              {item.Audio ? (
-                                <Music />
-                              ) : preview.Gallery ? (
-                                <ImageIcon />
-                              ) : (
-                                <Film />
-                              )}
-                              {!item.Unavailable && !item.Audio && (
-                                <img
-                                  alt=""
-                                  loading="lazy"
-                                  decoding="async"
-                                  src={
-                                    previewURL(preview.Playlist!, i)
-                                  }
-                                  onError={(e) => {
-                                    e.currentTarget.hidden = true;
-                                  }}
-                                />
-                              )}
-                              <span className="entry-index">{i + 1}</span>
-                              {(item.Unavailable ||
-                                item.Format ||
-                                item.Duration > 0) && (
-                                <span className="entry-info">
-                                  {item.Unavailable
-                                    ? "Unavailable"
-                                    : item.Format || duration(item.Duration)}
-                                </span>
-                              )}
-                            </button>
-                            {item.Unavailable ? (
-                              <strong>{item.Title}</strong>
-                            ) : (
-                              <EditableTitle
-                                title={names[i] ?? item.Title}
-                                onDraft={(name) =>
-                                  setNames((prev) => ({ ...prev, [i]: name }))
-                                }
-                              />
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </fieldset>
-                  )}
-                </div>
-              )}
               {advanced && (
                 <AdvancedOptions
                   value={settings}
@@ -1205,7 +1270,7 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
                   )}
                 </AdvancedOptions>
               )}
-              {audio && (
+              {preview && audio && (
                 <small>
                   {mode !== "audio"
                     ? "Converts audio to " +
@@ -1221,99 +1286,102 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
               Free up space to keep {size(data.reserve)} in reserve.
             </p>
           )}
-        </section>
+        </section>}
         <Toaster />
         <StashContext.Provider value={{
-          queueFilter, setQueueFilter, queueJobs,
+          updateCookies, useServerCookies: useCookies,
+          extensionSettings, queueFilter, setQueueFilter, queueJobs, counts, activeCount,
           downloads: transfers, queueRows, data, busy, online, act, batchProps, queueBatch, bulk,
-          files, filter, setFilter, confirmDelete, query, search,
+          files, confirmDelete, query, search,
         }}>
           {children}
-        </StashContext.Provider>
-        <dialog
-          ref={preferencesDialog}
-          onClose={() => setSettingsOpen(false)}
-          className="preferences"
-          aria-labelledby="preferences-title"
-        >
-          <div className="preferences-heading">
-            <h2 id="preferences-title">Settings</h2>
-            <button
-              aria-label="Close settings"
-              onClick={() => preferencesDialog.current?.close()}
-            >
-              <Icon name="close" />
-            </button>
-          </div>
-          <section aria-labelledby="appearance-heading">
-            <h3 id="appearance-heading">
-              <Palette size={17} />
-              Appearance
-            </h3>
-            <PreferenceSwitch
-              label="Use system theme"
-              description="Follow your device’s appearance."
-              checked={preferences.systemTheme}
-              onChange={(systemTheme) =>
-                setPreferences({ ...preferences, systemTheme })
-              }
-            />
-            <PreferenceSwitch
-              label="Light mode"
-              disabled={preferences.systemTheme}
-              description="Use a light background across Stash."
-              checked={light}
-              onChange={(light) => setPreferences({ ...preferences, light })}
-            />
-            <PreferenceSwitch
-              label="Show landscape"
-              description="Display the mountains above the search and link fields."
-              checked={preferences.landscape}
-              onChange={(landscape) =>
-                setPreferences({ ...preferences, landscape })
-              }
-            />
-          </section>
-          <section aria-labelledby="downloads-heading">
-            <h3 id="downloads-heading">
-              <Download size={17} />
-              Downloads
-            </h3>
-            <PreferenceSwitch
-              label="Auto start imports and subscriptions"
-              description="Applies to URL imports and new subscriptions. Download always starts as soon as a slot opens."
-              checked={preferences.autoStart}
-              onChange={(autoStart) => {
-                setPreferences({ ...preferences, autoStart });
-              }}
-            />
-            <PreferenceSwitch
-              label="Show advanced options"
-              description="Expand the download settings by default."
-              checked={preferences.advanced}
-              onChange={(advanced) => {
-                setPreferences({ ...preferences, advanced });
-                setAdvanced(advanced);
-              }}
-            />
-          </section>
-          {settingsOpen && <TelegramSettings />}
-          <section aria-labelledby="server-heading">
-            <h3 id="server-heading">
-              <Server size={17} />
-              Server
-            </h3>
-            <div className="server">
-              <span className={online ? "connected" : ""}>
-                {online ? "Online" : "Connecting…"}
-              </span>
-              <span className="disk">
-                <Icon name="disk" />
-                {online ? size(data.free) + " free" : "—"}
-              </span>
+          <dialog
+            ref={preferencesDialog}
+            onClose={() => setSettingsOpen(false)}
+            className="preferences"
+            aria-labelledby="preferences-title"
+          >
+            <div className="preferences-heading">
+              <h2 id="preferences-title">Settings</h2>
+              <button
+                aria-label="Close settings"
+                onClick={() => preferencesDialog.current?.close()}
+              >
+                <Icon name="close" />
+              </button>
             </div>
-          </section>
-        </dialog>
+            <section aria-labelledby="appearance-heading">
+              <h3 id="appearance-heading">
+                <Palette size={17} />
+                Appearance
+              </h3>
+              <PreferenceSwitch
+                label="Use system theme"
+                description="Follow your device’s appearance."
+                checked={preferences.systemTheme}
+                onChange={(systemTheme) =>
+                  setPreferences({ ...preferences, systemTheme })
+                }
+              />
+              <PreferenceSwitch
+                label="Light mode"
+                disabled={preferences.systemTheme}
+                description="Use a light background across Stash."
+                checked={light}
+                onChange={(light) => setPreferences({ ...preferences, light })}
+              />
+              <PreferenceSwitch
+                label="Show landscape"
+                description="Display the mountains above the search and link fields."
+                checked={preferences.landscape}
+                onChange={(landscape) =>
+                  setPreferences({ ...preferences, landscape })
+                }
+              />
+            </section>
+            {extensionSettings}
+            {settingsOpen && <CookieSettings inDialog />}
+            <section aria-labelledby="downloads-heading">
+              <h3 id="downloads-heading">
+                <Download size={17} />
+                Downloads
+              </h3>
+              <PreferenceSwitch
+                label="Auto start imports and subscriptions"
+                description="Applies to URL imports and new subscriptions. Download always starts as soon as a slot opens."
+                checked={preferences.autoStart}
+                onChange={(autoStart) => {
+                  setPreferences({ ...preferences, autoStart });
+                }}
+              />
+              <PreferenceSwitch
+                label="Show advanced options"
+                description="Expand the download settings by default."
+                checked={preferences.advanced}
+                onChange={(advanced) => {
+                  setPreferences({ ...preferences, advanced });
+                  setAdvanced(advanced);
+                }}
+              />
+            </section>
+            {settingsOpen && <TelegramSettings />}
+            <section aria-labelledby="server-heading">
+              <h3 id="server-heading">
+                <Server size={17} />
+                Server
+              </h3>
+              <div className="server">
+                <span className={online ? "connected" : ""}>
+                  {online ? "Online" : "Connecting…"}
+                </span>
+                <span className="disk">
+                  <Icon name="disk" />
+                  {online ? size(data.free) + " free" : "—"}
+                </span>
+              </div>
+            </section>
+          </dialog>
+        </StashContext.Provider>
         <dialog
           ref={alertDialog}
           role="alertdialog"
@@ -1393,10 +1461,10 @@ export default function StashApp({ children }: { children: React.ReactNode }) {
         </dialog>
         <dialog ref={cancelAllDialog} aria-labelledby="cancel-all-title">
           <form method="dialog">
-            <h2 id="cancel-all-title">Cancel all unfinished downloads?</h2>
+            <h2 id="cancel-all-title">Cancel {cancellable.length} matching downloads?</h2>
             <p>
               This stops queued, running and paused jobs for everyone and
-              removes their partial files. Completed files stay in the library.
+              removes their partial files. Completed files stay in Downloads.
             </p>
             <div>
               <button>Keep downloads</button>

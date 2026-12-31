@@ -1,8 +1,9 @@
-export const views = ["Queue", "Library", "Subscriptions"] as const;
+export const views = ["Home", "Downloads", "Subscriptions", "Extensions"] as const;
 export type View = (typeof views)[number];
 export const routes: Record<View, string> = {
-  Queue: "/",
-  Library: "/library",
+  Home: "/",
+  Downloads: "/downloads",
+  Extensions: "/extensions",
   Subscriptions: "/subscriptions",
 };
 
@@ -15,6 +16,9 @@ export function readPreferences() {
     /* Private browsing can disable storage. */
   }
   return {
+    extensionEnabled: saved?.extensionEnabled !== false,
+    extensionDirect: saved?.extensionDirect === true,
+    sidebarOpen: saved?.sidebarOpen !== false,
     systemTheme: saved?.systemTheme === true,
     light: saved?.light === true,
     landscape: saved?.landscape !== false,

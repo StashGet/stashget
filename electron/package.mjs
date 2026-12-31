@@ -5,6 +5,7 @@ await packager({
   name: "Stashget",
   icon: "electron/Stash.icns",
   appBundleId: "com.stashget.desktop",
+  protocols: [{ name: "StashGet links", schemes: ["stashget"] }],
   out: "build",
   overwrite: true,
   prune: false,

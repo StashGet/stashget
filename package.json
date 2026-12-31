@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bun run go:build && next dev --turbopack -H 127.0.0.1",
+    "dev": "bun run go:build && bun run electron:dev && next dev --turbopack -H 127.0.0.1 ",
     "build": "bun run go:build && next build",
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",

@@ -176,11 +176,11 @@ export function TelegramSettings() {
       )}
       {status?.paired && !status.paused && (
         <PreferenceSwitch
-          label="Save Telegram downloads to Library"
+          label="Save Telegram downloads to Downloads"
           description={
             status?.temporary
               ? "Files are deleted after sending, even if delivery fails."
-              : "Saved in the Telegram folder. Files over 50 MB stay in the Library."
+              : "Saved in the Telegram folder. Files over 50 MB stay in Downloads."
           }
           checked={!status?.temporary}
           disabled={busy}

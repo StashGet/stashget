@@ -43,3 +43,28 @@ func TestCookieUpload(t *testing.T) {
 		t.Fatal("removal failed")
 	}
 }
+
+func TestCookieExpiry(t *testing.T) {
+	setup(t)
+	must(t, os.Mkdir("state", 0700))
+	jar := "# HTTP Cookie File\n# comment\n"
+	for _, expiry := range []string{"0", "", "10", "30", "20"} {
+		jar += "#HttpOnly_.example.org\tTRUE\t/\tTRUE\t" + expiry + "\tfixture\tsample\n"
+	}
+	must(t, writePrivateFile(cookiePath, []byte(jar)))
+	var cache cookieCache
+	if ok, s := cache.status(10); !ok || s == nil || *s != (cookieSummary{Total: 5, Session: 2, Expired: 1, Next: 20}) {
+		t.Fatal("incorrect expiry counts")
+	}
+	if _, s := cache.status(20); s == nil || s.Next != 30 || s.Expired != 2 {
+		t.Fatal("stale expiry")
+	}
+	must(t, writePrivateFile(cookiePath, []byte(strings.Replace(jar, "30", "40", 1))))
+	if _, s := cache.status(20); s == nil || s.Next != 40 {
+		t.Fatal("stale replacement")
+	}
+	must(t, os.Remove(cookiePath))
+	if ok, s := cache.status(20); ok || s != nil {
+		t.Fatal("stale removal")
+	}
+}

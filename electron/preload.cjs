@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("stashDesktop", {
   mac: process.platform === "darwin",
   listDownloads: () => ipcRenderer.invoke("downloads:list"),
+  addDownloads: urls => ipcRenderer.invoke("downloads:batch", urls),
   addDownload: url => ipcRenderer.invoke("downloads:add", url),
   downloadAction: (action, id) => ipcRenderer.invoke("downloads:action", action, id),
   onDownloads(callback) {

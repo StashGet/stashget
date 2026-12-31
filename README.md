@@ -14,7 +14,13 @@ bun run dev
 
 Open [localhost:3000](http://localhost:3000) in a browser. The first API request starts Go automatically. Keep the server running for downloads and scheduled checks. For production, run `bun run build` followed by `bun run start`.
 
-For the desktop window, use `bun run electron:dev`. Paste a public media link into Queue. Choose File under Download type in Queue for a direct HTTP or HTTPS file link. Library saves and exports appear in the same queue. Files and videos share the same Downloads/Stashget folder. Removing a history entry keeps the file on disk. The last 200 finished transfers are retained. Retry links and paused transfers last only until you quit. Use Library to play the result or Show in Finder to locate it. The File menu opens the media folder with Command-Shift-M. Closing the window keeps downloads running on macOS. Quit with Command-Q to stop the service.
+For the desktop window, use `bun run electron:dev`. Paste a public media link on Home. Choose File under Download type on Home for a direct HTTP or HTTPS file link. Track transfers, saved files, and exports in Downloads. Files and videos share the same Downloads/Stashget folder. Removing a history entry keeps the file on disk. The last 200 finished transfers are retained. Retry links and paused transfers last only until you quit. Use Downloads to play the result or Show in Finder to locate it. The File menu opens the media folder with Command-Shift-M. Closing the window keeps downloads running on macOS. Quit with Command-Q to stop the service.
+
+## Manage downloads
+
+In Downloads on desktop, choose **Add files** to paste up to 100 direct HTTP or HTTPS links, one per line. Stashget skips duplicates already in progress. Three direct transfers can be in progress at once. Paused transfers keep their slots until resumed or cancelled. Waiting items can also be paused or cancelled. Media jobs and Library saves run separately.
+
+Search by filename, title, status, or file host. The All, Active, and Finished counts follow the search. Download actions affect matching entries in the selected filter. Direct transfers show estimated time left when both the size and speed are known.
 
 ## Build and test
 
@@ -31,7 +37,7 @@ Use `bun run electron:build` followed by `bun run electron:start` for a local pr
 
 ## Local data and networking
 
-- Stashget saves media to the Stashget subfolder of your system Downloads folder (normally `~/Downloads/Stashget`). The packaged app keeps its database and settings in `~/Library/Application Support/Stashget/library/state`. Earlier downloads remain in the adjacent `media` directory. Move completed files into the new folder to see them in Library.
+- Stashget saves media to the Stashget subfolder of your system Downloads folder (normally `~/Downloads/Stashget`). The packaged app keeps its database and settings in `~/Library/Application Support/Stashget/library/state`. Earlier downloads remain in the adjacent `media` directory. Move completed files into the new folder to see them in Downloads.
 - Browser mode keeps its own queue, subscriptions and settings in `~/.stashget/web/state`. The browser and desktop share completed files in `~/Downloads/Stashget`. Deleting a file affects both. Set `STASH_BROWSER_DATA` and `STASH_MEDIA_DIR` to absolute paths for an isolated browser instance. Only one server can use a queue at a time.
 - The local Next.js server uses `proxy.ts` to connect browser requests to its Go process on an automatically assigned loopback port. Keep the server local.
 - Desktop Go listens on loopback port 3211 and requires a per-launch token supplied by Electron. The downloader uses the upstream loopback proxy on port 18493. External sharing links and Apple Shortcuts are omitted.
@@ -40,7 +46,7 @@ Use `bun run electron:build` followed by `bun run electron:start` for a local pr
 
 ## Project structure
 
-- `app/` contains Queue at `/`, Library at `/library`, Subscriptions at `/subscriptions`, and the shared layout and global CSS.
+- `app/` contains Home at `/`, Downloads at `/downloads`, Subscriptions at `/subscriptions`, and the shared layout and global CSS.
 - `components/` contains the StashApp entry point, feature folders, layout and shared UI.
 - `hooks/`, `lib/` and `types/` contain React hooks, frontend utilities and shared TypeScript definitions.
 - `electron/` contains the desktop process, preload bridge and packaging script.

@@ -8,7 +8,7 @@ import { toast } from "@/lib/toast-store";
 type Row = { ID: string; Title: string; Status?: string; Disabled?: boolean };
 type Props = {
   rows: Row[];
-  scope: "Queue" | "Library" | "Subscriptions";
+  scope: "Downloads" | "Subscriptions";
   batch: ReturnType<typeof useBatch>;
   ask: (title: string, message: string, action: string) => Promise<boolean>;
   disabled: boolean;
@@ -24,7 +24,8 @@ export function BatchActions({
   const selected = ids ? rows.filter((r) => ids.has(r.ID)) : [];
   const all = rows.length === selected.length;
   const feeds = scope === "Subscriptions";
-  const queue = scope === "Queue";
+  const saved = feeds ? [] : selected.filter(row => row.Status === undefined);
+  const queue = scope === "Downloads";
   function action(label: string, op: Action, targets = selected, warning = "") {
     if (!targets.length) return null;
     return (
@@ -50,7 +51,7 @@ export function BatchActions({
       </button>
     );
   }
-  if ((!rows.length || (rows.length === 1 && queue)) && !ids) return null;
+  if (!rows.length && !ids) return null;
   const checkable = feeds
     ? (ids ? selected : rows).filter((r) => !r.Disabled)
     : [];
@@ -96,12 +97,12 @@ export function BatchActions({
               "Unsubscribe",
               "unsubscribe",
               selected,
-              "Stop checking these feeds. Saved files stay in the Library.",
+              "Stop checking these feeds. Saved files stay in Downloads.",
             )}
-          {scope === "Library" && selected.length > 0 && (
+          {saved.length > 0 && (
             <button
               onClick={() => {
-                for (const row of selected) {
+                for (const row of saved) {
                   const a = document.createElement("a");
                   a.href = fileURL(row.ID, true);
                   a.download = "";

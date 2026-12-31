@@ -27,6 +27,7 @@ export type Snapshot = {
     ProcessMS: number;
   };
   cookies?: boolean;
+  cookieSummary?: { total: number; session: number; expired: number; next: number } | null;
   subscriptions?: Subscription[];
   jobs: Job[];
   files: Media[];

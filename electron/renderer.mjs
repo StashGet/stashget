@@ -7,7 +7,7 @@ await mkdir(".generated/app", { recursive: true });
 for (const file of ["page.tsx", "layout.tsx"]) {
   await copyFile("app/" + file, ".generated/app/" + file);
 }
-for (const route of ["library", "subscriptions"]) {
+for (const route of ["library", "downloads", "subscriptions", "extensions"]) {
   await cp("app/" + route, ".generated/app/" + route, { recursive: true });
 }
 await cp("public", ".generated/public", { recursive: true });
