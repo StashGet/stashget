@@ -4,24 +4,35 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing tag to build and publish (leave blank for a build only)
+        description: Existing tag to sign and publish (blank for installer testing only)
         type: string
         required: false
   push:
-    tags:
-      - '**'
+    tags: ['**']
 
 permissions:
   contents: read
 
+env:
+  SIGN_RELEASE: ${{ github.event_name == 'push' || inputs.release_tag != '' }}
+  NEXT_TELEMETRY_DISABLED: '1'
+  CGO_ENABLED: '1'
+
 jobs:
-  macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      CGO_ENABLED: '1'
-      NEXT_TELEMETRY_DISABLED: '1'
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            name: macOS-arm64
+            installer: Stashget-macOS-arm64.dmg
+          - os: windows-2025
+            name: Windows-x64
+            installer: Stashget-Windows-x64-Setup.exe
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,29 +48,65 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.5.0'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Build desktop app
+      - run: bun install --frozen-lockfile
+      - name: Import Developer ID Application certificate
+        if: runner.os == 'macOS' && env.SIGN_RELEASE == 'true'
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: bash scripts/mac-identity.sh
+      - name: Package Electron and Go
         run: bun run electron:package
-      - name: Archive app bundle
-        run: |
-          app=build/Stashget-darwin-arm64/Stashget.app
-          test -x "$app/Contents/MacOS/Stashget"
-          test -x "$app/Contents/Resources/desktop-bin/stash"
-          test -f "$app/Contents/Resources/out/index.html"
-          ditto -c -k --keepParent "$app" build/Stashget-macOS-arm64.zip
-      - name: Upload desktop build
-        uses: actions/upload-artifact@v7
+      - name: Create and verify DMG
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: bash scripts/macos-installer.sh
+      - name: Test packaged Mac app
+        if: runner.os == 'macOS'
+        run: build/Stashget-darwin-arm64/Stashget.app/Contents/MacOS/Stashget --smoke-test
+      - name: Sign Windows app and Go service
+        if: runner.os == 'Windows' && env.SIGN_RELEASE == 'true'
+        uses: azure/artifact-signing-action@v2
         with:
-          name: Stashget-macOS-arm64
-          path: build/Stashget-macOS-arm64.zip
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\build\Stashget-win32-x64\Stashget.exe
+            ${{ github.workspace }}\build\Stashget-win32-x64\resources\desktop-bin\stash.exe
+      - name: Create Windows setup EXE
+        if: runner.os == 'Windows'
+        run: ./scripts/windows-installer.ps1
+      - name: Sign Windows installer
+        if: runner.os == 'Windows' && env.SIGN_RELEASE == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\build\Stashget-Windows-x64-Setup.exe
+      - name: Test installed Windows app
+        if: runner.os == 'Windows'
+        run: ./scripts/test-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Stashget-${{ matrix.name }}
+          path: build/${{ matrix.installer }}
           if-no-files-found: error
           compression-level: 0
 
   release:
-    name: Publish GitHub release
-    needs: macos
+    name: Publish signed installers
+    needs: installers
     if: github.event_name == 'push' || inputs.release_tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -73,29 +120,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: Stashget-macOS-arm64
-      - name: Verify archive and create checksum
-        run: |
-          git check-ref-format "refs/tags/$TAG"
-          version="${TAG#v}"
-          archive="Stashget-${version//[^a-zA-Z0-9._-]/-}-macOS-arm64.zip"
-          mv Stashget-macOS-arm64.zip "$archive"
-          unzip -tq "$archive"
-          sha256sum "$archive" > "$archive.sha256"
-          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
-      - name: Publish build and release notes
+          pattern: Stashget-*
+          merge-multiple: true
+      - name: Publish DMG, EXE and checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git check-ref-format "refs/tags/$TAG"
+          mac=Stashget-macOS-arm64.dmg
+          win=Stashget-Windows-x64-Setup.exe
+          sha256sum "$mac" "$win" > SHA256SUMS
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
-              echo "Release already published. Leaving existing assets unchanged."
-              exit 0
+              echo "This release is already published. Create a new version tag."
+              exit 1
             fi
           else
             gh release create "$TAG" --draft --verify-tag --generate-notes \
-              --title "Stashget $TAG — macOS for Apple Silicon" \
-              --notes "Download **$ARCHIVE**, unzip it, and move **Stashget.app** to Applications. Install FFmpeg, yt-dlp and gallery-dl separately. This Apple Silicon build is unsigned and has not been notarized. See the [installation guide](https://github.com/$GH_REPO#run-on-macos)."
+              --title "Stashget $TAG for macOS and Windows" \
+              --notes "On Apple Silicon, open **$mac** and drag Stashget to Applications. On Windows x64, run **$win**. Install FFmpeg, yt-dlp and gallery-dl separately for media downloads. Both installers are signed. SHA256SUMS contains the checksums."
           fi
-          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" --clobber
+          gh release upload "$TAG" "$mac" "$win" SHA256SUMS --clobber
           gh release edit "$TAG" --draft=false --verify-tag

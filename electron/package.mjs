@@ -3,7 +3,11 @@ import { packager } from "@electron/packager";
 await packager({
   dir: ".",
   name: "Stashget",
-  icon: "electron/Stash.icns",
+  ...(process.platform === "darwin" ? { icon: "electron/Stash.icns" } : {}),
+  ...(process.env.MAC_SIGN_IDENTITY ? { osxSign: {
+    identity: process.env.MAC_SIGN_IDENTITY,
+    optionsForFile: () => ({ hardenedRuntime: true }),
+  } } : {}),
   appBundleId: "com.stashget.desktop",
   protocols: [{ name: "StashGet links", schemes: ["stashget"] }],
   out: "build",

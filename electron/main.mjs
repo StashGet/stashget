@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
+const windows = process.platform === "win32";
 const mac = process.platform === "darwin";
 const dev = !app.isPackaged && process.argv.includes("--dev");
 const smoke = process.argv.includes("--smoke-test");
@@ -37,11 +38,12 @@ async function startService() {
     mkdirSync(mediaDir, { recursive: true });
     copyFileSync(path.join(web, "icon-512.png"), path.join(mediaDir, "sample.png"));
   }
-  backend = spawn(path.join(root, "desktop-bin", "stash"), [], {
+  backend = spawn(path.join(root, "desktop-bin", windows ? "stash.exe" : "stash"), [], {
     cwd: data,
+    windowsHide: true,
     env: {
       ...process.env,
-      PATH: "/opt/homebrew/bin:/usr/local/bin:" + process.env.PATH,
+      ...(mac ? { PATH: "/opt/homebrew/bin:/usr/local/bin:" + process.env.PATH } : {}),
       STASH_DESKTOP_TOKEN: token,
       STASH_MEDIA_DIR: mediaDir,
       STASH_WEB: web,
@@ -439,7 +441,8 @@ async function start() {
   started = true;
   installMenu();
   app.on("activate", () => showWindow());
-  app.on("second-instance", () => showWindow());
+  if (windows && !smoke) pendingCommand = process.argv.map(linkDraft).find(Boolean);
+  app.on("second-instance", (_, argv) => showWindow(windows ? argv.map(linkDraft).find(Boolean) : undefined));
   await createWindow();
 }
 

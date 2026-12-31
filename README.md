@@ -1,6 +1,6 @@
 # Stashget Desktop
 
-A macOS desktop port of [Stash](https://github.com/StashGet/stash/tree/dc2bfeb1229c25c50c29e91dad6e3cd8f129abf9236ad414b00991e3d40d57c2). Run the Next.js interface in a local browser or Electron. Both use a Go service for downloads, SQLite storage, library streaming and subscriptions. The upstream React components, styles, assets and Go implementation are included under the [Apache 2.0 license](LICENSE).
+A macOS and Windows desktop port of [Stash](https://github.com/StashGet/stash/tree/dc2bfeb1229c25c50c29e91dad6e3cd8f129abf9236ad414b00991e3d40d57c2). Run the Next.js interface in a local browser or Electron. Both use a Go service for downloads, SQLite storage, library streaming and subscriptions. The upstream React components, styles, assets and Go implementation are included under the [Apache 2.0 license](LICENSE).
 
 ## Run on macOS
 
@@ -24,7 +24,21 @@ Search by filename, title, status, or file host. The All, Active, and Finished c
 
 ## GitHub Actions builds
 
-Open [Build Stashget](https://github.com/StashGet/stashget/actions/workflows/build.yml) and choose **Run workflow** to build a branch or tag. Pushing any Git tag also starts a build. Download **Stashget-macOS-arm64** from the run’s **Artifacts** section and extract the ZIP to get the unsigned Apple Silicon app. Tag pushes also publish the ZIP and a SHA-256 checksum to GitHub Releases. For a manual release, run the workflow from main and enter an existing tag in **release_tag**. Leave it blank for a build only. The workflow preserves notes on an existing draft, generates notes for new releases, and leaves published releases unchanged.
+Open [Build Stashget](https://github.com/StashGet/stashget/actions/workflows/build.yml) and choose **Run workflow**. Leave **release_tag** empty to test the Apple Silicon DMG and Windows x64 setup EXE without publishing a release. Test builds do not carry trusted publisher signatures.
+
+Pushing a new tag or specifying an existing **release_tag** builds the tagged source, requires signing on both platforms, and publishes the installers and SHA256SUMS after both tests pass. Use a new version tag for each release. Existing draft notes are preserved. Published releases are left untouched.
+
+### Signing configuration
+
+Configure the following in GitHub **Settings → Secrets and variables → Actions** before tagging. Keep credentials out of source control.
+
+- **macOS secrets** — `MAC_CERTIFICATE` (base64 Developer ID Application P12 including the private key), `MAC_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_PASSWORD` (app-specific password for notarization).
+- **Windows secrets** — `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` for an app with certificate profile signing access in Microsoft Artifact Signing.
+- **Windows variables** — `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, and `SIGNING_PROFILE` for a public trust certificate profile.
+
+## Windows x64
+
+Run the setup EXE to install for the current user. Install FFmpeg (including ffprobe), yt-dlp and gallery-dl on PATH and restart Stashget. Development builds require Node 24, Bun 1.5, Go 1.27.5 or newer and a MinGW-w64 GCC toolchain for SQLite. Run `bun install --frozen-lockfile`, enable CGO, then run `bun run electron:package` and `./scripts/windows-installer.ps1` from PowerShell with Inno Setup 6 installed.
 
 ## Build and test
 
@@ -35,7 +49,7 @@ bun run electron:package
 bun run electron:test
 ```
 
-The app is in `build/Stashget-darwin-arm64/Stashget.app` on Apple Silicon. It includes the Go executable and static Next.js export. It requires FFmpeg, ffprobe, yt-dlp and gallery-dl on the target Mac. Distribution signing and notarization are not configured.
+The app is in `build/Stashget-darwin-arm64/Stashget.app` on Apple Silicon. It includes the Go executable and static Next.js export. It requires FFmpeg, ffprobe, yt-dlp and gallery-dl on the target Mac. Run `bash scripts/macos-installer.sh` to create a local test DMG.
 
 Use `bun run electron:build` followed by `bun run electron:start` for a local production preview. The smoke test uses a temporary library and checks the page, preload bridge, event stream, queue API and media byte ranges.
 

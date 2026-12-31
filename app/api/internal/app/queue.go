@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -45,14 +44,6 @@ func signal() {
 	case wake <- struct{}{}:
 	default:
 	}
-}
-
-func free() int64 {
-	var s syscall.Statfs_t
-	if syscall.Statfs(media, &s) != nil {
-		return -1
-	}
-	return int64(s.Bavail) * int64(s.Bsize)
 }
 
 func staged(j *Job) os.FileInfo {

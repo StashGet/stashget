@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
 
 	"stash/internal/outbound"
 
@@ -31,7 +30,7 @@ func Run(static fs.FS) {
 		log.Fatal("Missing service session")
 	}
 	os.Unsetenv("STASH_DESKTOP_TOKEN")
-	syscall.Umask(0077)
+	privateFiles()
 	if dir := os.Getenv("STASH_MEDIA_DIR"); dir != "" {
 		if !filepath.IsAbs(dir) {
 			log.Fatal("Expected an absolute media directory")
@@ -64,7 +63,7 @@ func Run(static fs.FS) {
 		log.Fatal(err)
 	}
 	defer lock.Close()
-	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if lockQueue(lock) != nil {
 		log.Fatal("Queue already in use")
 	}
 	db, err = sql.Open("sqlite3", "state/stash.db")

@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -146,11 +145,6 @@ func tool(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := downloader(ctx, "yt-dlp", args...)
 	processGroup(cmd)
 	return cmd
-}
-func processGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
 }
 func previewImage(ctx context.Context, s string, limit int64) []byte {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)

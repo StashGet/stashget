@@ -1,6 +1,6 @@
 {
   "name": "stashget",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "scripts": {
     "dev": "bun run go:build && bun run electron:dev && next dev --turbopack -H 127.0.0.1 ",
@@ -11,7 +11,7 @@
     "electron:build": "bun electron/renderer.mjs && tailwindcss -i app/globals.css -o .generated/app/globals.css --minify && next build .generated --turbopack && bun run go:build",
     "electron:start": "electron .",
     "electron:package": "bun run electron:build && bun electron/package.mjs",
-    "go:build": "go -C app/api build -trimpath -o ../../desktop-bin/stash ./cmd/stash",
+    "go:build": "go -C app/api build -trimpath -o ../../desktop-bin/ ./cmd/stash",
     "electron:test": "electron . --smoke-test"
   },
   "dependencies": {
